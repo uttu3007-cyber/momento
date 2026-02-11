@@ -14,10 +14,12 @@ function App() {
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
 
+  // Connect to Socket.io
   useEffect(() => {
     if (isLoggedIn && !socket) {
-      // Use environment variable for production, fallback to localhost for development
-      const SOCKET_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+      // IMPORTANT: Use your actual Render backend URL
+      const SOCKET_URL = 'https://momento-backend-sagy.onrender.com';
+      
       console.log('📡 Connecting to:', SOCKET_URL);
 
       const newSocket = io(SOCKET_URL, {
@@ -26,20 +28,27 @@ function App() {
         reconnection: true,
         reconnectionAttempts: 10,
         reconnectionDelay: 1000,
-        timeout: 20000
+        timeout: 20000,
+        forceNew: true
       });
 
       setSocket(newSocket);
 
       // Connection events
       newSocket.on('connect', () => {
-        console.log('✅ Socket connected! ID:', newSocket.id);
+        console.log('✅ Connected! Socket ID:', newSocket.id);
         setIsConnected(true);
-        newSocket.emit('join_room', { username, room });
+        
+        // Join room immediately after connection
+        newSocket.emit('join_room', { 
+          username: username, 
+          room: room 
+        });
+        console.log('📤 Join room sent:', { username, room });
       });
 
       newSocket.on('connect_error', (error) => {
-        console.error('❌ Connection error:', error);
+        console.error('❌ Connection error:', error.message);
         setIsConnected(false);
       });
 
@@ -54,35 +63,41 @@ function App() {
         newSocket.emit('join_room', { username, room });
       });
 
+      // Welcome message
       newSocket.on('connected', (data) => {
         console.log('🎉', data.message);
       });
 
+      // Previous messages
       newSocket.on('previous_messages', (msgs) => {
-        console.log('📚 Loaded', msgs.length, 'messages');
+        console.log('📚 Loaded', msgs.length, 'previous messages');
         setMessages(msgs);
       });
 
+      // New message received
       newSocket.on('receive_message', (msg) => {
-        console.log('💬 New message from', msg.username);
+        console.log('💬 New message from', msg.username, ':', msg.message);
         setMessages(prev => [...prev, msg]);
       });
 
+      // Message sent confirmation
       newSocket.on('message_sent', (msg) => {
-        // Update local message with server ID
-        setMessages(prev => prev.map(m => 
-          m.tempId === msg.tempId ? { ...m, _id: msg._id, status: 'sent' } : m
-        ));
+        console.log('✅ Message sent confirmation:', msg._id);
       });
 
+      // User joined
       newSocket.on('user_joined', (msg) => {
+        console.log('👋 User joined:', msg.message);
         setMessages(prev => [...prev, msg]);
       });
 
+      // User left
       newSocket.on('user_left', (msg) => {
+        console.log('👋 User left:', msg.message);
         setMessages(prev => [...prev, msg]);
       });
 
+      // Typing indicator
       newSocket.on('user_typing', ({ username: typingUser, isTyping }) => {
         if (isTyping) {
           setTypingUsers(prev => [...new Set([...prev, typingUser])]);
@@ -91,29 +106,35 @@ function App() {
         }
       });
 
-      newSocket.on('active_users', ({ users }) => {
-        console.log('👥 Active users:', users);
-        setActiveUsers(users);
+      // Active users list - THIS IS CRITICAL FOR ONLINE COUNT
+      newSocket.on('active_users', ({ users, count }) => {
+        console.log('👥 Active users:', users, 'Count:', count);
+        setActiveUsers(users || []);
       });
 
+      // Error handling
       newSocket.on('error', (error) => {
         console.error('⚠️ Socket error:', error);
         alert(error.message || 'Connection error occurred');
       });
 
+      // Cleanup on unmount
       return () => {
         console.log('🧹 Cleaning up socket connection');
         if (newSocket) {
           newSocket.disconnect();
+          setSocket(null);
         }
       };
     }
-  }, [isLoggedIn, username, room]);
+  }, [isLoggedIn, username, room]); // Re-run if username/room changes
 
+  // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  // Login handler
   const handleLogin = (e) => {
     e.preventDefault();
     if (username.trim()) {
@@ -121,6 +142,7 @@ function App() {
     }
   };
 
+  // Logout handler
   const handleLogout = () => {
     if (socket) {
       socket.disconnect();
@@ -134,6 +156,7 @@ function App() {
     setTypingUsers([]);
   };
 
+  // Send message handler
   const handleSendMessage = (e) => {
     e.preventDefault();
     if (newMessage.trim() && socket && isConnected) {
@@ -141,16 +164,18 @@ function App() {
         username,
         message: newMessage.trim(),
         room,
-        timestamp: new Date(),
-        tempId: Date.now().toString() + Math.random().toString(36).substr(2, 5)
+        timestamp: new Date()
       };
       
-      // Optimistic update
-      setMessages(prev => [...prev, { ...messageData, _id: messageData.tempId }]);
+      console.log('📤 Sending message:', messageData);
       
+      // Send to server
       socket.emit('send_message', messageData);
+      
+      // Clear input
       setNewMessage('');
       
+      // Stop typing indicator
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current);
       }
@@ -158,6 +183,7 @@ function App() {
     }
   };
 
+  // Typing handler
   const handleTyping = () => {
     if (socket && isConnected) {
       socket.emit('typing', { username, room, isTyping: true });
@@ -172,13 +198,16 @@ function App() {
     }
   };
 
+  // Format timestamp
   const formatTime = (timestamp) => {
+    if (!timestamp) return '';
     return new Date(timestamp).toLocaleTimeString([], { 
       hour: '2-digit', 
       minute: '2-digit' 
     });
   };
 
+  // LOGIN SCREEN
   if (!isLoggedIn) {
     return (
       <div style={styles.container}>
@@ -238,8 +267,10 @@ function App() {
     );
   }
 
+  // CHAT SCREEN
   return (
     <div style={styles.chatContainer}>
+      {/* Header */}
       <div style={styles.chatHeader}>
         <div style={styles.headerContent}>
           <div style={styles.logoSection}>
@@ -273,7 +304,9 @@ function App() {
         </div>
       </div>
 
+      {/* Main Content */}
       <div style={styles.mainContent}>
+        {/* Sidebar - Online Users */}
         <div style={styles.sidebar}>
           <h3 style={styles.sidebarTitle}>Online Users ({activeUsers.length})</h3>
           <div style={styles.usersList}>
@@ -293,11 +326,18 @@ function App() {
           </div>
         </div>
 
+        {/* Chat Area */}
         <div style={styles.chatArea}>
+          {/* Messages */}
           <div style={styles.messagesContainer}>
             {messages.length === 0 ? (
               <div style={styles.noMessages}>
                 <p>No messages yet. Start the conversation!</p>
+                {!isConnected && (
+                  <p style={{ color: '#f56565', marginTop: '10px' }}>
+                    ⚠️ Connecting to server...
+                  </p>
+                )}
               </div>
             ) : (
               messages.map((msg, index) => {
@@ -336,6 +376,7 @@ function App() {
               })
             )}
             
+            {/* Typing Indicator */}
             {typingUsers.length > 0 && (
               <div style={styles.typingIndicator}>
                 <div style={styles.typingDots}>
@@ -352,6 +393,7 @@ function App() {
             <div ref={messagesEndRef} />
           </div>
 
+          {/* Message Input */}
           <form onSubmit={handleSendMessage} style={styles.inputForm}>
             <input
               type="text"
@@ -360,7 +402,7 @@ function App() {
                 setNewMessage(e.target.value);
                 handleTyping();
               }}
-              placeholder={isConnected ? `Message in ${room}...` : "Connecting..."}
+              placeholder={isConnected ? `Message in ${room}...` : "Connecting to server..."}
               style={styles.messageInput}
               disabled={!isConnected}
             />
@@ -381,6 +423,7 @@ function App() {
   );
 }
 
+// Styles
 const styles = {
   container: {
     minHeight: '100vh',
@@ -759,18 +802,15 @@ const styles = {
 };
 
 // Add typing animation
-const styleSheet = document.styleSheets[0];
-if (styleSheet) {
-  try {
-    styleSheet.insertRule(`
-      @keyframes typing {
-        0%, 60%, 100% { transform: translateY(0); }
-        30% { transform: translateY(-6px); }
-      }
-    `);
-  } catch (e) {
-    console.log('Animation already exists');
-  }
+if (typeof document !== 'undefined') {
+  const styleElement = document.createElement('style');
+  styleElement.textContent = `
+    @keyframes typing {
+      0%, 60%, 100% { transform: translateY(0); }
+      30% { transform: translateY(-6px); }
+    }
+  `;
+  document.head.appendChild(styleElement);
 }
 
 export default App;
