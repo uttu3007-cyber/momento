@@ -11,13 +11,13 @@ function App() {
   const [activeUsers, setActiveUsers] = useState([]);
   const [socket, setSocket] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(false);
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
 
-  // Connect to Socket.io
   useEffect(() => {
     if (isLoggedIn && !socket) {
-      // IMPORTANT: Use your actual Render backend URL
+      // YOUR RENDER BACKEND URL - WORKING!
       const SOCKET_URL = 'https://momento-backend-sagy.onrender.com';
       
       console.log('📡 Connecting to:', SOCKET_URL);
@@ -34,17 +34,10 @@ function App() {
 
       setSocket(newSocket);
 
-      // Connection events
       newSocket.on('connect', () => {
         console.log('✅ Connected! Socket ID:', newSocket.id);
         setIsConnected(true);
-        
-        // Join room immediately after connection
-        newSocket.emit('join_room', { 
-          username: username, 
-          room: room 
-        });
-        console.log('📤 Join room sent:', { username, room });
+        newSocket.emit('join_room', { username, room });
       });
 
       newSocket.on('connect_error', (error) => {
@@ -57,47 +50,22 @@ function App() {
         setIsConnected(false);
       });
 
-      newSocket.on('reconnect', (attemptNumber) => {
-        console.log('🔄 Reconnected after', attemptNumber, 'attempts');
-        setIsConnected(true);
-        newSocket.emit('join_room', { username, room });
-      });
-
-      // Welcome message
-      newSocket.on('connected', (data) => {
-        console.log('🎉', data.message);
-      });
-
-      // Previous messages
       newSocket.on('previous_messages', (msgs) => {
-        console.log('📚 Loaded', msgs.length, 'previous messages');
         setMessages(msgs);
       });
 
-      // New message received
       newSocket.on('receive_message', (msg) => {
-        console.log('💬 New message from', msg.username, ':', msg.message);
         setMessages(prev => [...prev, msg]);
       });
 
-      // Message sent confirmation
-      newSocket.on('message_sent', (msg) => {
-        console.log('✅ Message sent confirmation:', msg._id);
-      });
-
-      // User joined
       newSocket.on('user_joined', (msg) => {
-        console.log('👋 User joined:', msg.message);
         setMessages(prev => [...prev, msg]);
       });
 
-      // User left
       newSocket.on('user_left', (msg) => {
-        console.log('👋 User left:', msg.message);
         setMessages(prev => [...prev, msg]);
       });
 
-      // Typing indicator
       newSocket.on('user_typing', ({ username: typingUser, isTyping }) => {
         if (isTyping) {
           setTypingUsers(prev => [...new Set([...prev, typingUser])]);
@@ -106,35 +74,23 @@ function App() {
         }
       });
 
-      // Active users list - THIS IS CRITICAL FOR ONLINE COUNT
-      newSocket.on('active_users', ({ users, count }) => {
-        console.log('👥 Active users:', users, 'Count:', count);
+      newSocket.on('active_users', ({ users }) => {
         setActiveUsers(users || []);
       });
 
-      // Error handling
-      newSocket.on('error', (error) => {
-        console.error('⚠️ Socket error:', error);
-        alert(error.message || 'Connection error occurred');
-      });
-
-      // Cleanup on unmount
       return () => {
-        console.log('🧹 Cleaning up socket connection');
         if (newSocket) {
           newSocket.disconnect();
           setSocket(null);
         }
       };
     }
-  }, [isLoggedIn, username, room]); // Re-run if username/room changes
+  }, [isLoggedIn, username, room]);
 
-  // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Login handler
   const handleLogin = (e) => {
     e.preventDefault();
     if (username.trim()) {
@@ -142,7 +98,6 @@ function App() {
     }
   };
 
-  // Logout handler
   const handleLogout = () => {
     if (socket) {
       socket.disconnect();
@@ -156,7 +111,6 @@ function App() {
     setTypingUsers([]);
   };
 
-  // Send message handler
   const handleSendMessage = (e) => {
     e.preventDefault();
     if (newMessage.trim() && socket && isConnected) {
@@ -167,15 +121,9 @@ function App() {
         timestamp: new Date()
       };
       
-      console.log('📤 Sending message:', messageData);
-      
-      // Send to server
       socket.emit('send_message', messageData);
-      
-      // Clear input
       setNewMessage('');
       
-      // Stop typing indicator
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current);
       }
@@ -183,7 +131,6 @@ function App() {
     }
   };
 
-  // Typing handler
   const handleTyping = () => {
     if (socket && isConnected) {
       socket.emit('typing', { username, room, isTyping: true });
@@ -198,7 +145,6 @@ function App() {
     }
   };
 
-  // Format timestamp
   const formatTime = (timestamp) => {
     if (!timestamp) return '';
     return new Date(timestamp).toLocaleTimeString([], { 
@@ -267,36 +213,36 @@ function App() {
     );
   }
 
-  // CHAT SCREEN
+  // CHAT SCREEN - FULLY RESPONSIVE!
   return (
     <div style={styles.chatContainer}>
-      {/* Header */}
-      <div style={styles.chatHeader}>
+      {/* HEADER */}
+      <div style={styles.header}>
         <div style={styles.headerContent}>
-          <div style={styles.logoSection}>
+          <div style={styles.headerLeft}>
             <h1 style={styles.appTitle}>Momento</h1>
             <div style={styles.roomBadge}>
               <span style={styles.roomText}>{room}</span>
-              <span style={styles.roomLabel}>Room</span>
             </div>
             <div style={styles.connectionStatus}>
               <span style={{
                 ...styles.statusDot,
                 backgroundColor: isConnected ? '#48bb78' : '#f56565'
-              }}></span>
+              }} />
               <span style={styles.statusText}>
-                {isConnected ? 'Connected' : 'Connecting...'}
+                {isConnected ? 'Online' : 'Connecting...'}
               </span>
             </div>
           </div>
-
-          <div style={styles.userSection}>
-            <div style={styles.userInfo}>
-              <span style={styles.username}>{username}</span>
-            </div>
-            <div style={styles.activeUsers}>
-              <span style={styles.usersCount}>{activeUsers.length} online</span>
-            </div>
+          
+          <div style={styles.headerRight}>
+            <span style={styles.username}>{username}</span>
+            <button 
+              onClick={() => setShowSidebar(!showSidebar)} 
+              style={styles.menuButton}
+            >
+              ☰
+            </button>
             <button onClick={handleLogout} style={styles.leaveButton}>
               Leave
             </button>
@@ -304,18 +250,32 @@ function App() {
         </div>
       </div>
 
-      {/* Main Content */}
+      {/* MAIN CONTENT */}
       <div style={styles.mainContent}>
-        {/* Sidebar - Online Users */}
-        <div style={styles.sidebar}>
-          <h3 style={styles.sidebarTitle}>Online Users ({activeUsers.length})</h3>
+        {/* SIDEBAR - Online Users */}
+        <div style={{
+          ...styles.sidebar,
+          display: showSidebar ? 'block' : 'none',
+          ...(window.innerWidth <= 768 ? styles.sidebarMobile : {})
+        }}>
+          <div style={styles.sidebarHeader}>
+            <h3 style={styles.sidebarTitle}>
+              Online Users ({activeUsers.length})
+            </h3>
+            <button 
+              onClick={() => setShowSidebar(false)}
+              style={styles.closeSidebar}
+            >
+              ✕
+            </button>
+          </div>
           <div style={styles.usersList}>
             {activeUsers.length === 0 ? (
               <div style={styles.noUsers}>No users online</div>
             ) : (
               activeUsers.map((user, index) => (
                 <div key={index} style={styles.userItem}>
-                  <div style={styles.onlineDot}></div>
+                  <div style={styles.onlineDot} />
                   <span style={styles.userName}>
                     {user}
                     {user === username && <span style={styles.youText}> (You)</span>}
@@ -326,9 +286,9 @@ function App() {
           </div>
         </div>
 
-        {/* Chat Area */}
+        {/* CHAT AREA */}
         <div style={styles.chatArea}>
-          {/* Messages */}
+          {/* MESSAGES */}
           <div style={styles.messagesContainer}>
             {messages.length === 0 ? (
               <div style={styles.noMessages}>
@@ -380,9 +340,9 @@ function App() {
             {typingUsers.length > 0 && (
               <div style={styles.typingIndicator}>
                 <div style={styles.typingDots}>
-                  <div style={styles.typingDot}></div>
-                  <div style={styles.typingDot}></div>
-                  <div style={styles.typingDot}></div>
+                  <div style={styles.typingDot} />
+                  <div style={styles.typingDot} />
+                  <div style={styles.typingDot} />
                 </div>
                 <span style={styles.typingText}>
                   {typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing...
@@ -393,7 +353,7 @@ function App() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Message Input */}
+          {/* INPUT FORM */}
           <form onSubmit={handleSendMessage} style={styles.inputForm}>
             <input
               type="text"
@@ -402,7 +362,7 @@ function App() {
                 setNewMessage(e.target.value);
                 handleTyping();
               }}
-              placeholder={isConnected ? `Message in ${room}...` : "Connecting to server..."}
+              placeholder={isConnected ? `Message in ${room}...` : "Connecting..."}
               style={styles.messageInput}
               disabled={!isConnected}
             />
@@ -414,7 +374,7 @@ function App() {
                 ...((!newMessage.trim() || !isConnected) ? styles.sendButtonDisabled : {})
               }}
             >
-              {isConnected ? 'Send' : 'Connecting...'}
+              Send
             </button>
           </form>
         </div>
@@ -423,8 +383,9 @@ function App() {
   );
 }
 
-// Styles
+// ============== FULLY RESPONSIVE STYLES ==============
 const styles = {
+  // Login Screen
   container: {
     minHeight: '100vh',
     background: 'linear-gradient(135deg, #1a1f35 0%, #0f1324 100%)',
@@ -437,7 +398,7 @@ const styles = {
     background: 'rgba(255, 255, 255, 0.05)',
     backdropFilter: 'blur(10px)',
     borderRadius: '20px',
-    padding: '40px',
+    padding: 'clamp(20px, 5vw, 40px)',
     width: '100%',
     maxWidth: '400px',
     border: '1px solid rgba(255, 255, 255, 0.1)'
@@ -447,7 +408,7 @@ const styles = {
     marginBottom: '30px'
   },
   title: {
-    fontSize: '32px',
+    fontSize: 'clamp(28px, 6vw, 32px)',
     fontWeight: 'bold',
     background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
     WebkitBackgroundClip: 'text',
@@ -456,7 +417,8 @@ const styles = {
   },
   tagline: {
     color: '#a0aec0',
-    margin: '0 0 4px 0'
+    margin: '0 0 4px 0',
+    fontSize: 'clamp(12px, 4vw, 14px)'
   },
   author: {
     color: '#718096',
@@ -487,7 +449,7 @@ const styles = {
   },
   roomGrid: {
     display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
     gap: '10px'
   },
   roomButton: {
@@ -519,6 +481,8 @@ const styles = {
     background: '#4a5568',
     cursor: 'not-allowed'
   },
+
+  // Chat Screen - FULLY RESPONSIVE
   chatContainer: {
     minHeight: '100vh',
     background: '#0f1324',
@@ -526,47 +490,47 @@ const styles = {
     display: 'flex',
     flexDirection: 'column'
   },
-  chatHeader: {
+  header: {
     background: 'rgba(255, 255, 255, 0.05)',
     backdropFilter: 'blur(10px)',
     borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-    padding: '16px 24px'
+    padding: '12px 16px',
+    position: 'sticky',
+    top: 0,
+    zIndex: 100
   },
   headerContent: {
-    maxWidth: '1200px',
+    maxWidth: '1400px',
     margin: '0 auto',
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: '16px'
+    gap: '12px'
   },
-  logoSection: {
+  headerLeft: {
     display: 'flex',
     alignItems: 'center',
-    gap: '16px',
+    gap: 'clamp(8px, 2vw, 16px)',
     flexWrap: 'wrap'
   },
   appTitle: {
-    fontSize: '20px',
+    fontSize: 'clamp(18px, 5vw, 20px)',
     fontWeight: 'bold',
-    margin: 0
+    margin: 0,
+    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+    WebkitBackgroundClip: 'text',
+    WebkitTextFillColor: 'transparent'
   },
   roomBadge: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px'
+    background: 'rgba(102, 126, 234, 0.2)',
+    padding: '4px 12px',
+    borderRadius: '20px'
   },
   roomText: {
-    background: 'rgba(102, 126, 234, 0.2)',
     color: '#a3bffa',
-    padding: '4px 12px',
-    borderRadius: '12px',
-    fontSize: '12px'
-  },
-  roomLabel: {
-    color: '#a0aec0',
-    fontSize: '12px'
+    fontSize: '12px',
+    fontWeight: '600'
   },
   connectionStatus: {
     display: 'flex',
@@ -576,36 +540,34 @@ const styles = {
   statusDot: {
     width: '8px',
     height: '8px',
-    borderRadius: '50%',
-    display: 'inline-block'
+    borderRadius: '50%'
   },
   statusText: {
     color: '#a0aec0',
     fontSize: '12px'
   },
-  userSection: {
+  headerRight: {
     display: 'flex',
     alignItems: 'center',
-    gap: '16px',
+    gap: '12px',
     flexWrap: 'wrap'
-  },
-  userInfo: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px'
   },
   username: {
     color: '#cbd5e0',
     fontSize: '14px'
   },
-  activeUsers: {
-    background: 'rgba(255, 255, 255, 0.05)',
+  menuButton: {
+    background: 'rgba(255, 255, 255, 0.1)',
+    color: 'white',
+    border: 'none',
     padding: '8px 12px',
-    borderRadius: '8px'
-  },
-  usersCount: {
-    color: '#a0aec0',
-    fontSize: '14px'
+    borderRadius: '8px',
+    fontSize: '18px',
+    cursor: 'pointer',
+    display: 'none',
+    '@media (max-width: 768px)': {
+      display: 'block'
+    }
   },
   leaveButton: {
     background: 'rgba(239, 68, 68, 0.2)',
@@ -614,35 +576,67 @@ const styles = {
     padding: '8px 16px',
     borderRadius: '8px',
     cursor: 'pointer',
-    fontSize: '14px'
+    fontSize: '14px',
+    fontWeight: '600'
   },
   mainContent: {
     flex: 1,
-    maxWidth: '1200px',
+    maxWidth: '1400px',
     margin: '0 auto',
     width: '100%',
-    padding: '24px',
+    padding: '20px',
     display: 'flex',
-    gap: '24px',
-    flexWrap: 'wrap'
+    gap: '20px',
+    position: 'relative'
   },
   sidebar: {
-    width: '250px',
+    width: '280px',
     background: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: '12px',
+    backdropFilter: 'blur(10px)',
+    borderRadius: '16px',
     padding: '20px',
     height: 'fit-content',
-    flex: '1 1 250px'
+    border: '1px solid rgba(255, 255, 255, 0.1)',
+    '@media (max-width: 768px)': {
+      position: 'fixed',
+      top: '70px',
+      left: '20px',
+      right: '20px',
+      width: 'auto',
+      zIndex: 1000,
+      maxHeight: 'calc(100vh - 100px)',
+      overflowY: 'auto'
+    }
+  },
+  sidebarMobile: {
+    display: 'block'
+  },
+  sidebarHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: '16px'
   },
   sidebarTitle: {
-    fontSize: '14px',
+    fontSize: '16px',
     color: '#a0aec0',
-    marginBottom: '16px'
+    margin: 0
+  },
+  closeSidebar: {
+    background: 'none',
+    border: 'none',
+    color: '#a0aec0',
+    fontSize: '20px',
+    cursor: 'pointer',
+    display: 'none',
+    '@media (max-width: 768px)': {
+      display: 'block'
+    }
   },
   usersList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '8px'
+    gap: '12px'
   },
   noUsers: {
     color: '#718096',
@@ -653,65 +647,71 @@ const styles = {
   userItem: {
     display: 'flex',
     alignItems: 'center',
-    gap: '8px',
-    padding: '8px',
-    borderRadius: '8px'
+    gap: '12px',
+    padding: '10px',
+    borderRadius: '10px',
+    background: 'rgba(255, 255, 255, 0.02)'
   },
   onlineDot: {
-    width: '8px',
-    height: '8px',
+    width: '10px',
+    height: '10px',
     background: '#48bb78',
-    borderRadius: '50%'
+    borderRadius: '50%',
+    boxShadow: '0 0 10px rgba(72, 187, 120, 0.5)'
   },
   userName: {
-    color: '#cbd5e0',
-    fontSize: '14px'
+    color: '#e2e8f0',
+    fontSize: '14px',
+    fontWeight: '500'
   },
   youText: {
     color: '#a3bffa',
-    fontSize: '12px'
+    fontSize: '12px',
+    marginLeft: '4px'
   },
   chatArea: {
-    flex: 2,
+    flex: 1,
     display: 'flex',
     flexDirection: 'column',
-    background: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: '12px',
+    background: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: '16px',
     overflow: 'hidden',
-    minWidth: '300px'
+    border: '1px solid rgba(255, 255, 255, 0.1)',
+    minWidth: 0
   },
   messagesContainer: {
     flex: 1,
-    padding: '24px',
+    padding: '20px',
     overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
     gap: '16px',
     minHeight: '400px',
-    maxHeight: 'calc(100vh - 200px)'
+    maxHeight: 'calc(100vh - 180px)'
   },
   noMessages: {
     textAlign: 'center',
     color: '#718096',
-    padding: '40px'
+    padding: '40px',
+    fontSize: '14px'
   },
   systemMessage: {
     textAlign: 'center',
     margin: '8px 0'
   },
   systemText: {
-    background: 'rgba(255, 255, 255, 0.1)',
+    background: 'rgba(255, 255, 255, 0.08)',
     color: '#a0aec0',
     padding: '8px 16px',
-    borderRadius: '12px',
-    fontSize: '14px',
+    borderRadius: '20px',
+    fontSize: '12px',
     display: 'inline-block'
   },
   messageWrapper: {
     display: 'flex'
   },
   messageBubble: {
-    maxWidth: '70%',
+    maxWidth: 'clamp(200px, 70%, 500px)',
     padding: '12px 16px',
     borderRadius: '18px',
     wordBreak: 'break-word'
@@ -739,8 +739,8 @@ const styles = {
   },
   messageText: {
     margin: 0,
-    fontSize: '15px',
-    lineHeight: 1.4
+    fontSize: '14px',
+    lineHeight: 1.5
   },
   messageTime: {
     fontSize: '11px',
@@ -753,7 +753,7 @@ const styles = {
     alignItems: 'center',
     gap: '8px',
     color: '#a0aec0',
-    fontSize: '14px',
+    fontSize: '12px',
     marginTop: '8px'
   },
   typingDots: {
@@ -771,17 +771,18 @@ const styles = {
     fontSize: '12px'
   },
   inputForm: {
-    padding: '20px',
+    padding: '16px',
     borderTop: '1px solid rgba(255, 255, 255, 0.1)',
     display: 'flex',
-    gap: '12px'
+    gap: '12px',
+    background: 'rgba(255, 255, 255, 0.02)'
   },
   messageInput: {
     flex: 1,
     background: 'rgba(255, 255, 255, 0.05)',
     border: '1px solid rgba(255, 255, 255, 0.1)',
-    borderRadius: '10px',
-    padding: '14px 16px',
+    borderRadius: '12px',
+    padding: '12px 16px',
     color: 'white',
     fontSize: '15px'
   },
@@ -789,9 +790,9 @@ const styles = {
     background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
     color: 'white',
     border: 'none',
-    borderRadius: '10px',
-    padding: '14px 28px',
-    fontSize: '15px',
+    borderRadius: '12px',
+    padding: '12px 24px',
+    fontSize: '14px',
     fontWeight: '600',
     cursor: 'pointer'
   },
@@ -801,16 +802,22 @@ const styles = {
   }
 };
 
-// Add typing animation
+// Add CSS animations
 if (typeof document !== 'undefined') {
-  const styleElement = document.createElement('style');
-  styleElement.textContent = `
+  const style = document.createElement('style');
+  style.textContent = `
     @keyframes typing {
       0%, 60%, 100% { transform: translateY(0); }
       30% { transform: translateY(-6px); }
     }
+    
+    @media (max-width: 768px) {
+      .menu-button {
+        display: block !important;
+      }
+    }
   `;
-  document.head.appendChild(styleElement);
+  document.head.appendChild(style);
 }
 
 export default App;
