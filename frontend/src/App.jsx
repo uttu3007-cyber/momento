@@ -10,30 +10,68 @@ function App() {
   const [typingUsers, setTypingUsers] = useState([]);
   const [activeUsers, setActiveUsers] = useState([]);
   const [socket, setSocket] = useState(null);
+  const [isConnected, setIsConnected] = useState(false);
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
 
   useEffect(() => {
     if (isLoggedIn && !socket) {
-      const newSocket = io('http://localhost:5000');
+      // Use environment variable for production, fallback to localhost for development
+      const SOCKET_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+      console.log('📡 Connecting to:', SOCKET_URL);
+
+      const newSocket = io(SOCKET_URL, {
+        transports: ['websocket', 'polling'],
+        withCredentials: true,
+        reconnection: true,
+        reconnectionAttempts: 10,
+        reconnectionDelay: 1000,
+        timeout: 20000
+      });
+
       setSocket(newSocket);
 
-      newSocket.on('welcome', (data) => {
-        console.log(data.message);
+      // Connection events
+      newSocket.on('connect', () => {
+        console.log('✅ Socket connected! ID:', newSocket.id);
+        setIsConnected(true);
+        newSocket.emit('join_room', { username, room });
+      });
+
+      newSocket.on('connect_error', (error) => {
+        console.error('❌ Connection error:', error);
+        setIsConnected(false);
+      });
+
+      newSocket.on('disconnect', (reason) => {
+        console.log('🔌 Disconnected:', reason);
+        setIsConnected(false);
+      });
+
+      newSocket.on('reconnect', (attemptNumber) => {
+        console.log('🔄 Reconnected after', attemptNumber, 'attempts');
+        setIsConnected(true);
+        newSocket.emit('join_room', { username, room });
+      });
+
+      newSocket.on('connected', (data) => {
+        console.log('🎉', data.message);
       });
 
       newSocket.on('previous_messages', (msgs) => {
+        console.log('📚 Loaded', msgs.length, 'messages');
         setMessages(msgs);
       });
 
       newSocket.on('receive_message', (msg) => {
+        console.log('💬 New message from', msg.username);
         setMessages(prev => [...prev, msg]);
       });
 
       newSocket.on('message_sent', (msg) => {
         // Update local message with server ID
         setMessages(prev => prev.map(m => 
-          m.tempId === msg.tempId ? { ...m, _id: msg._id } : m
+          m.tempId === msg.tempId ? { ...m, _id: msg._id, status: 'sent' } : m
         ));
       });
 
@@ -54,18 +92,20 @@ function App() {
       });
 
       newSocket.on('active_users', ({ users }) => {
+        console.log('👥 Active users:', users);
         setActiveUsers(users);
       });
 
       newSocket.on('error', (error) => {
-        console.error('Socket error:', error);
+        console.error('⚠️ Socket error:', error);
+        alert(error.message || 'Connection error occurred');
       });
 
-      newSocket.emit('join_room', { username, room });
-
       return () => {
-        newSocket.disconnect();
-        setSocket(null);
+        console.log('🧹 Cleaning up socket connection');
+        if (newSocket) {
+          newSocket.disconnect();
+        }
       };
     }
   }, [isLoggedIn, username, room]);
@@ -82,8 +122,12 @@ function App() {
   };
 
   const handleLogout = () => {
-    if (socket) socket.disconnect();
+    if (socket) {
+      socket.disconnect();
+      setSocket(null);
+    }
     setIsLoggedIn(false);
+    setIsConnected(false);
     setUsername('');
     setMessages([]);
     setActiveUsers([]);
@@ -92,13 +136,17 @@ function App() {
 
   const handleSendMessage = (e) => {
     e.preventDefault();
-    if (newMessage.trim() && socket) {
+    if (newMessage.trim() && socket && isConnected) {
       const messageData = {
         username,
         message: newMessage.trim(),
         room,
-        timestamp: new Date()
+        timestamp: new Date(),
+        tempId: Date.now().toString() + Math.random().toString(36).substr(2, 5)
       };
+      
+      // Optimistic update
+      setMessages(prev => [...prev, { ...messageData, _id: messageData.tempId }]);
       
       socket.emit('send_message', messageData);
       setNewMessage('');
@@ -111,7 +159,7 @@ function App() {
   };
 
   const handleTyping = () => {
-    if (socket) {
+    if (socket && isConnected) {
       socket.emit('typing', { username, room, isTyping: true });
       
       if (typingTimeoutRef.current) {
@@ -137,6 +185,7 @@ function App() {
         <div style={styles.card}>
           <div style={styles.loginHeader}>
             <h1 style={styles.title}>Momento</h1>
+            <p style={styles.tagline}>Real-Time Chat App</p>
             <p style={styles.author}>Created by Utkarsh J</p>
           </div>
 
@@ -199,6 +248,15 @@ function App() {
               <span style={styles.roomText}>{room}</span>
               <span style={styles.roomLabel}>Room</span>
             </div>
+            <div style={styles.connectionStatus}>
+              <span style={{
+                ...styles.statusDot,
+                backgroundColor: isConnected ? '#48bb78' : '#f56565'
+              }}></span>
+              <span style={styles.statusText}>
+                {isConnected ? 'Connected' : 'Connecting...'}
+              </span>
+            </div>
           </div>
 
           <div style={styles.userSection}>
@@ -219,54 +277,64 @@ function App() {
         <div style={styles.sidebar}>
           <h3 style={styles.sidebarTitle}>Online Users ({activeUsers.length})</h3>
           <div style={styles.usersList}>
-            {activeUsers.map((user, index) => (
-              <div key={index} style={styles.userItem}>
-                <div style={styles.onlineDot}></div>
-                <span style={styles.userName}>
-                  {user}
-                  {user === username && <span style={styles.youText}> (You)</span>}
-                </span>
-              </div>
-            ))}
+            {activeUsers.length === 0 ? (
+              <div style={styles.noUsers}>No users online</div>
+            ) : (
+              activeUsers.map((user, index) => (
+                <div key={index} style={styles.userItem}>
+                  <div style={styles.onlineDot}></div>
+                  <span style={styles.userName}>
+                    {user}
+                    {user === username && <span style={styles.youText}> (You)</span>}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
         <div style={styles.chatArea}>
           <div style={styles.messagesContainer}>
-            {messages.map((msg, index) => {
-              const isMyMessage = msg.username === username;
-              const isSystemMessage = msg.username === 'System';
+            {messages.length === 0 ? (
+              <div style={styles.noMessages}>
+                <p>No messages yet. Start the conversation!</p>
+              </div>
+            ) : (
+              messages.map((msg, index) => {
+                const isMyMessage = msg.username === username;
+                const isSystemMessage = msg.username === 'System';
 
-              if (isSystemMessage) {
+                if (isSystemMessage) {
+                  return (
+                    <div key={index} style={styles.systemMessage}>
+                      <span style={styles.systemText}>{msg.message}</span>
+                    </div>
+                  );
+                }
+
                 return (
-                  <div key={index} style={styles.systemMessage}>
-                    <span style={styles.systemText}>{msg.message}</span>
-                  </div>
-                );
-              }
-
-              return (
-                <div key={index} style={{
-                  ...styles.messageWrapper,
-                  justifyContent: isMyMessage ? 'flex-end' : 'flex-start'
-                }}>
-                  <div style={{
-                    ...styles.messageBubble,
-                    ...(isMyMessage ? styles.myMessage : styles.otherMessage)
+                  <div key={index} style={{
+                    ...styles.messageWrapper,
+                    justifyContent: isMyMessage ? 'flex-end' : 'flex-start'
                   }}>
-                    {!isMyMessage && (
-                      <div style={styles.senderName}>{msg.username}</div>
-                    )}
-                    <div style={styles.messageContent}>
-                      <p style={styles.messageText}>{msg.message}</p>
-                      <div style={styles.messageTime}>
-                        {formatTime(msg.timestamp)}
+                    <div style={{
+                      ...styles.messageBubble,
+                      ...(isMyMessage ? styles.myMessage : styles.otherMessage)
+                    }}>
+                      {!isMyMessage && (
+                        <div style={styles.senderName}>{msg.username}</div>
+                      )}
+                      <div style={styles.messageContent}>
+                        <p style={styles.messageText}>{msg.message}</p>
+                        <div style={styles.messageTime}>
+                          {formatTime(msg.timestamp)}
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
             
             {typingUsers.length > 0 && (
               <div style={styles.typingIndicator}>
@@ -292,18 +360,19 @@ function App() {
                 setNewMessage(e.target.value);
                 handleTyping();
               }}
-              placeholder={`Message in ${room}...`}
+              placeholder={isConnected ? `Message in ${room}...` : "Connecting..."}
               style={styles.messageInput}
+              disabled={!isConnected}
             />
             <button
               type="submit"
-              disabled={!newMessage.trim()}
+              disabled={!newMessage.trim() || !isConnected}
               style={{
                 ...styles.sendButton,
-                ...(!newMessage.trim() ? styles.sendButtonDisabled : {})
+                ...((!newMessage.trim() || !isConnected) ? styles.sendButtonDisabled : {})
               }}
             >
-              Send
+              {isConnected ? 'Send' : 'Connecting...'}
             </button>
           </form>
         </div>
@@ -425,12 +494,15 @@ const styles = {
     margin: '0 auto',
     display: 'flex',
     justifyContent: 'space-between',
-    alignItems: 'center'
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '16px'
   },
   logoSection: {
     display: 'flex',
     alignItems: 'center',
-    gap: '12px'
+    gap: '16px',
+    flexWrap: 'wrap'
   },
   appTitle: {
     fontSize: '20px',
@@ -453,10 +525,26 @@ const styles = {
     color: '#a0aec0',
     fontSize: '12px'
   },
+  connectionStatus: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px'
+  },
+  statusDot: {
+    width: '8px',
+    height: '8px',
+    borderRadius: '50%',
+    display: 'inline-block'
+  },
+  statusText: {
+    color: '#a0aec0',
+    fontSize: '12px'
+  },
   userSection: {
     display: 'flex',
     alignItems: 'center',
-    gap: '16px'
+    gap: '16px',
+    flexWrap: 'wrap'
   },
   userInfo: {
     display: 'flex',
@@ -492,14 +580,16 @@ const styles = {
     width: '100%',
     padding: '24px',
     display: 'flex',
-    gap: '24px'
+    gap: '24px',
+    flexWrap: 'wrap'
   },
   sidebar: {
     width: '250px',
     background: 'rgba(255, 255, 255, 0.05)',
     borderRadius: '12px',
     padding: '20px',
-    height: 'fit-content'
+    height: 'fit-content',
+    flex: '1 1 250px'
   },
   sidebarTitle: {
     fontSize: '14px',
@@ -510,6 +600,12 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     gap: '8px'
+  },
+  noUsers: {
+    color: '#718096',
+    fontSize: '14px',
+    textAlign: 'center',
+    padding: '20px'
   },
   userItem: {
     display: 'flex',
@@ -533,12 +629,13 @@ const styles = {
     fontSize: '12px'
   },
   chatArea: {
-    flex: 1,
+    flex: 2,
     display: 'flex',
     flexDirection: 'column',
     background: 'rgba(255, 255, 255, 0.05)',
     borderRadius: '12px',
-    overflow: 'hidden'
+    overflow: 'hidden',
+    minWidth: '300px'
   },
   messagesContainer: {
     flex: 1,
@@ -546,7 +643,14 @@ const styles = {
     overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
-    gap: '16px'
+    gap: '16px',
+    minHeight: '400px',
+    maxHeight: 'calc(100vh - 200px)'
+  },
+  noMessages: {
+    textAlign: 'center',
+    color: '#718096',
+    padding: '40px'
   },
   systemMessage: {
     textAlign: 'center',
@@ -617,7 +721,8 @@ const styles = {
     width: '6px',
     height: '6px',
     background: '#667eea',
-    borderRadius: '50%'
+    borderRadius: '50%',
+    animation: 'typing 1.4s infinite ease-in-out'
   },
   typingText: {
     fontSize: '12px'
@@ -652,5 +757,20 @@ const styles = {
     cursor: 'not-allowed'
   }
 };
+
+// Add typing animation
+const styleSheet = document.styleSheets[0];
+if (styleSheet) {
+  try {
+    styleSheet.insertRule(`
+      @keyframes typing {
+        0%, 60%, 100% { transform: translateY(0); }
+        30% { transform: translateY(-6px); }
+      }
+    `);
+  } catch (e) {
+    console.log('Animation already exists');
+  }
+}
 
 export default App;
